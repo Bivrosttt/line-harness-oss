@@ -247,18 +247,26 @@ forms.post('/api/forms/:id/opened', async (c) => {
 });
 
 // POST /api/forms/:id/partial — save survey answers without x_username (public, used by LIFF page 1)
+// Security: writes friend metadata, so the caller must prove they ARE the
+// claimed LINE user via a LIFF ID token. Client-supplied friendId is ignored
+// (it was users.id anyway) — the friend is resolved from the verified sub.
 forms.post('/api/forms/:id/partial', async (c) => {
   try {
-    const formId = c.req.param('id');
-    const body = await c.req.json<{ lineUserId?: string; friendId?: string; data?: Record<string, unknown> }>();
+    const body = await c.req.json<{ lineUserId?: string; friendId?: string; data?: Record<string, unknown>; idToken?: string }>();
 
-    // Resolve friend
-    let friend = body.friendId
-      ? await getFriendById(c.env.DB, body.friendId)
-      : body.lineUserId
-        ? await getFriendByLineUserId(c.env.DB, body.lineUserId)
-        : null;
+    if (!body.idToken || !body.lineUserId) {
+      return c.json({ success: false, error: 'idToken and lineUserId required' }, 401);
+    }
+    const { verifyLineIdToken } = await import('../lib/line-id-token.js');
+    const sub = await verifyLineIdToken(c.env.DB, c.env.LINE_LOGIN_CHANNEL_ID, body.idToken);
+    if (!sub) {
+      return c.json({ success: false, error: 'Invalid idToken' }, 401);
+    }
+    if (sub !== body.lineUserId) {
+      return c.json({ success: false, error: 'Token mismatch' }, 403);
+    }
 
+    const friend = await getFriendByLineUserId(c.env.DB, sub);
     if (!friend) {
       return c.json({ success: false, error: 'Friend not found' }, 404);
     }
@@ -295,7 +303,25 @@ forms.post('/api/forms/:id/submit', async (c) => {
       data?: Record<string, unknown>;
       _skipWebhook?: boolean;
       trackedLinkId?: string;
+      idToken?: string;
     }>();
+
+    // Security: submissions write friend metadata and trigger reward pushes,
+    // so the caller must prove they ARE the claimed LINE user via a LIFF ID
+    // token. Client-supplied friendId is ignored (see /partial).
+    if (!body.idToken || !body.lineUserId) {
+      return c.json({ success: false, error: 'idToken and lineUserId required' }, 401);
+    }
+    {
+      const { verifyLineIdToken } = await import('../lib/line-id-token.js');
+      const sub = await verifyLineIdToken(c.env.DB, c.env.LINE_LOGIN_CHANNEL_ID, body.idToken);
+      if (!sub) {
+        return c.json({ success: false, error: 'Invalid idToken' }, 401);
+      }
+      if (sub !== body.lineUserId) {
+        return c.json({ success: false, error: 'Token mismatch' }, 403);
+      }
+    }
 
     const submissionData = body.data ?? {};
 
@@ -319,9 +345,11 @@ forms.post('/api/forms/:id/submit', async (c) => {
       }
     }
 
-    // Resolve friend by lineUserId or friendId
-    let friendId: string | null = body.friendId ?? null;
-    if (!friendId && body.lineUserId) {
+    // Resolve friend from the ID-token-verified lineUserId only. body.friendId
+    // is deliberately NOT trusted: it would let an authenticated caller write
+    // metadata / claim rewards on behalf of another friend.
+    let friendId: string | null = null;
+    {
       const friend = await getFriendByLineUserId(c.env.DB, body.lineUserId);
       if (friend) {
         friendId = friend.id;
@@ -404,11 +432,20 @@ forms.post('/api/forms/:id/submit', async (c) => {
       {
         const { getFriendById, getTrackedLinkById, getMessageTemplateById } = await import('@line-crm/db');
         const { resolveRewardTemplate } = await import('../services/reward-resolver.js');
+        // Security: trackedLinkId picks which campaign's reward is pushed, so
+        // only honor it when this form/friend is actually tied to that link —
+        // otherwise a caller could claim an arbitrary campaign's reward by
+        // guessing link ids. Invalid ids fall back to first-touch attribution.
+        let requestedTrackedLinkId = body.trackedLinkId ?? null;
+        if (requestedTrackedLinkId && !(await isTrackedLinkBoundToSubmission(db, requestedTrackedLinkId, friendId, formId))) {
+          console.warn(`Form submit: ignoring unbound trackedLinkId ${requestedTrackedLinkId} for friend ${friendId}`);
+          requestedTrackedLinkId = null;
+        }
         rewardTemplate = await resolveRewardTemplate(
           db,
           {
             friendId,
-            requestedTrackedLinkId: body.trackedLinkId ?? null,
+            requestedTrackedLinkId,
           },
           { getFriendById, getTrackedLinkById, getMessageTemplateById },
         );
@@ -613,6 +650,39 @@ forms.post('/api/forms/:id/submit', async (c) => {
     return c.json({ success: false, error: 'Internal server error' }, 500);
   }
 });
+
+/**
+ * A client-supplied trackedLinkId is only honored when there is evidence the
+ * link is legitimately tied to this submission:
+ *   1. the link's destination URL references this form (form campaign links
+ *      point at `?page=form&id=<formId>`), or
+ *   2. the friend's first-touch attribution already pins this link
+ *      (send-form-link pins it server-side before the form is ever opened), or
+ *   3. the friend has a recorded click / ref-tracking row for this link.
+ */
+async function isTrackedLinkBoundToSubmission(
+  db: D1Database,
+  trackedLinkId: string,
+  friendId: string,
+  formId: string,
+): Promise<boolean> {
+  const { getTrackedLinkById } = await import('@line-crm/db');
+  const link = await getTrackedLinkById(db, trackedLinkId);
+  if (!link) return false;
+  if (link.original_url && link.original_url.includes(formId)) return true;
+  const friend = await getFriendById(db, friendId);
+  if (friend && (friend as unknown as Record<string, unknown>).first_tracked_link_id === trackedLinkId) return true;
+  const click = await db
+    .prepare('SELECT 1 FROM link_clicks WHERE tracked_link_id = ? AND friend_id = ? LIMIT 1')
+    .bind(trackedLinkId, friendId)
+    .first();
+  if (click) return true;
+  const refRow = await db
+    .prepare('SELECT 1 FROM ref_tracking WHERE ref_code = ? AND friend_id = ? LIMIT 1')
+    .bind(trackedLinkId, friendId)
+    .first();
+  return Boolean(refRow);
+}
 
 async function callFormWebhook(
   form: DbForm,

@@ -469,6 +469,8 @@ function render(): void {
             lineUserId: state.profile?.userId,
             friendId: state.friendId,
             data: surveyData,
+            // Server requires the LIFF ID token to prove we are this LINE user
+            idToken: liff.getIDToken(),
           }),
         });
       } catch { /* non-blocking */ }
@@ -778,6 +780,8 @@ async function submitForm(): Promise<void> {
       const webhookBody: Record<string, unknown> = { data: { ...data }, _skipWebhook: true };
       if (state.profile?.userId) webhookBody.lineUserId = state.profile.userId;
       if (state.refTrackedLinkId) webhookBody.trackedLinkId = state.refTrackedLinkId;
+      // Server requires the LIFF ID token to prove we are this LINE user
+      webhookBody.idToken = liff.getIDToken();
 
       const webhookSubmitRes = await apiCall(`/api/forms/${state.formDef.id}/submit`, {
         method: 'POST',
@@ -801,6 +805,8 @@ async function submitForm(): Promise<void> {
     const body: Record<string, unknown> = { data };
     if (state.profile?.userId) body.lineUserId = state.profile.userId;
     if (state.refTrackedLinkId) body.trackedLinkId = state.refTrackedLinkId;
+    // Server requires the LIFF ID token to prove we are this LINE user
+    body.idToken = liff.getIDToken();
     // Note: state.friendId is users.id (UUID), not friends.id — don't send as friendId
     console.log('Submitting to:', `/api/forms/${state.formDef.id}/submit`);
 
