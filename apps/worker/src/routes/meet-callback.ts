@@ -5,9 +5,50 @@ import { LineClient } from '@line-crm/line-sdk';
 
 const app = new Hono<Env>();
 
+/** Constant-time-ish comparison of two hex digests. */
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/** Verify x-meet-signature = hex(HMAC-SHA256(rawBody, secret)). */
+async function verifyMeetSignature(secret: string, rawBody: string, signature: string): Promise<boolean> {
+  if (!signature) return false;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(rawBody));
+  const expected = Array.from(new Uint8Array(mac))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return timingSafeEqualHex(expected, signature.toLowerCase());
+}
+
 // Meet Harness calls this when a hearing session completes
 app.post('/api/meet-callback', async (c) => {
-  const body = await c.req.json<{
+  // Security: this endpoint can push messages to (and rewrite metadata of)
+  // any friend, so it is disabled unless MEET_CALLBACK_SECRET is configured,
+  // and every request must be signed by the caller.
+  const secret = c.env.MEET_CALLBACK_SECRET;
+  if (!secret) {
+    return c.json({ success: false, error: 'Not found' }, 404);
+  }
+  const rawBody = await c.req.text();
+  const signature = c.req.header('x-meet-signature') ?? '';
+  if (!(await verifyMeetSignature(secret, rawBody, signature))) {
+    return c.json({ success: false, error: 'Invalid signature' }, 401);
+  }
+
+  const body = JSON.parse(rawBody) as {
     session_id: string;
     scenario_id: string;
     line_user_id: string;
@@ -19,7 +60,7 @@ app.post('/api/meet-callback', async (c) => {
     }>;
     requirements_doc?: string;
     completed_at: string;
-  }>();
+  };
 
   if (!body.line_user_id) {
     return c.json({ success: false, error: 'line_user_id required' }, 400);
