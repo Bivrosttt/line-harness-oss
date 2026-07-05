@@ -80,10 +80,15 @@ const state: FormState = {
 // Replier pool loading state (shared between renderFormPage and attachXAutocomplete)
 let _replierPoolReady = false;
 
+// Replace-based (not DOM textContent-based) so quotes are escaped too —
+// this function is used inside HTML attribute values.
 function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function apiCall(path: string, options?: RequestInit): Promise<Response> {
@@ -377,7 +382,7 @@ function render(): void {
   const profileHtml = (formDef.hideProfile || !profile?.pictureUrl)
     ? ''
     : `<div class="form-profile">
-        <img src="${profile.pictureUrl}" alt="" />
+        <img src="${escapeHtml(profile.pictureUrl)}" alt="" />
         <span>${escapeHtml(profile.displayName)} さん</span>
       </div>`;
 

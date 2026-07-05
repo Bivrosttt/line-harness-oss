@@ -92,10 +92,15 @@ function saveUuid(uuid: string): void {
   }
 }
 
+// Replace-based (not DOM textContent-based) so quotes are escaped too —
+// this function is used inside HTML attribute values.
 function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // ─── UI States ──────────────────────────────────────────
@@ -109,7 +114,7 @@ function showFriendAdd(profile: { displayName: string; pictureUrl?: string }) {
   container.innerHTML = `
     <div class="card">
       <div class="profile">
-        ${profile.pictureUrl ? `<img src="${profile.pictureUrl}" alt="" />` : ''}
+        ${profile.pictureUrl ? `<img src="${escapeHtml(profile.pictureUrl)}" alt="" />` : ''}
         <p class="name">${escapeHtml(profile.displayName)} さん</p>
       </div>
       <p class="message">まずは友だち追加をお願いします</p>
@@ -169,7 +174,7 @@ function showCompletion(profile: { displayName: string; pictureUrl?: string }, i
       <div class="check-icon">${isRecovery ? '🔄' : '✓'}</div>
       <h2>${isRecovery ? 'おかえりなさい！' : '登録完了！'}</h2>
       <div class="profile">
-        ${profile.pictureUrl ? `<img src="${profile.pictureUrl}" alt="" />` : ''}
+        ${profile.pictureUrl ? `<img src="${escapeHtml(profile.pictureUrl)}" alt="" />` : ''}
         <p class="name">${escapeHtml(profile.displayName)} さん</p>
       </div>
       <p class="message">
