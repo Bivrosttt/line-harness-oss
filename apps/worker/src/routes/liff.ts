@@ -1104,12 +1104,25 @@ liffRoutes.get('/api/liff/config', async (c) => {
 
 // ─── Existing LIFF endpoints ────────────────────────────────────
 
-// POST /api/liff/profile - get friend by LINE userId (public, no auth)
+// POST /api/liff/profile - get friend by LINE userId (public endpoint, but
+// requires a LIFF ID token: it returns PII, so the caller must prove they
+// ARE the claimed LINE user)
 liffRoutes.post('/api/liff/profile', async (c) => {
   try {
-    const body = await c.req.json<{ lineUserId: string }>();
+    const body = await c.req.json<{ lineUserId: string; idToken?: string }>();
     if (!body.lineUserId) {
       return c.json({ success: false, error: 'lineUserId is required' }, 400);
+    }
+    if (!body.idToken) {
+      return c.json({ success: false, error: 'idToken required' }, 401);
+    }
+    const { verifyLineIdToken } = await import('../lib/line-id-token.js');
+    const sub = await verifyLineIdToken(c.env.DB, c.env.LINE_LOGIN_CHANNEL_ID, body.idToken);
+    if (!sub) {
+      return c.json({ success: false, error: 'Invalid idToken' }, 401);
+    }
+    if (sub !== body.lineUserId) {
+      return c.json({ success: false, error: 'Token mismatch' }, 403);
     }
 
     const friend = await getFriendByLineUserId(c.env.DB, body.lineUserId);
