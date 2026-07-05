@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL!
+// SECURITY: NEXT_PUBLIC_* is bundled into browser JS — anyone who can load this page can extract ADMIN_API_KEY and drive /admin/update directly. Prefer a server-side proxy.
 const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_API_KEY!
 
 interface Row {

@@ -40,6 +40,7 @@ export function getManifestUrl(): string {
 }
 
 function adminKey(): string {
+  // SECURITY: NEXT_PUBLIC_* is bundled into browser JS — anyone who can load the dashboard can extract ADMIN_API_KEY and drive /admin/update directly. Prefer a server-side proxy.
   const v = process.env.NEXT_PUBLIC_ADMIN_API_KEY
   if (!v) throw new Error('NEXT_PUBLIC_ADMIN_API_KEY not set')
   return v

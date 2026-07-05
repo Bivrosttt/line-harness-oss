@@ -105,6 +105,12 @@ function adaptD1(db: D1Database): D1Like {
 
 /** Auth gate — single source of truth for every endpoint in this router. */
 app.use('/*', async (c, next) => {
+  // Fail closed when ADMIN_API_KEY is unset/empty: the update engine must be
+  // explicitly enabled by configuring the secret. (The comparison below is
+  // already unset-safe, but this guard makes the invariant explicit.)
+  if (!c.env.ADMIN_API_KEY) {
+    return c.text('forbidden', 403);
+  }
   const key = c.req.header('x-admin-api-key');
   if (!key || key !== c.env.ADMIN_API_KEY) {
     return c.text('unauthorized', 401);
