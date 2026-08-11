@@ -22,6 +22,7 @@ export * from './automations';
 export * from './entry-routes';
 export * from './tracked-links';
 export * from './forms';
+export * from './content-pages';
 export * from './ad-platforms';
 export * from './staff';
 export * from './auto-replies';
@@ -30,9 +31,11 @@ export * from './message-templates';
 export * from './rich-menus';
 export * from './affiliate-links';
 export * from './affiliate-offers';
+export * from './mileage';
 export * from './affiliate-attribution';
 export * from './affiliate-report';
 export * from './account-settings';
+export * from './webinars';
 
 /**
  * Thin wrapper around D1Database.

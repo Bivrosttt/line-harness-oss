@@ -14,7 +14,12 @@ import { Hono, type Context } from 'hono';
 import { getLineAccounts } from '@line-crm/db';
 import type { Env } from '../index.js';
 import { canTransition, nextStatus, type BookingAction } from '../services/booking-state.js';
-import { computeSlots, getAvailability } from '../services/availability.js';
+import { getAvailability } from '../services/availability.js';
+import {
+  removeBookingFromGoogle,
+  syncConfirmedBookingToGoogle,
+  verifyStaffCalendarConnection,
+} from '../services/booking-calendar-sync.js';
 import {
   findIdempotencyResponse,
   saveIdempotencyResponse,
@@ -27,8 +32,16 @@ import {
   IDEMPOTENCY_TTL_MINUTES,
   type BookingStatus,
 } from '../services/booking-types.js';
+import { awardActivityMileage } from '../services/activity-mileage.js';
 
 const booking = new Hono<Env>();
+
+function googleCredentials(env: Env['Bindings']) {
+  return {
+    email: env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+    privateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
+  };
+}
 
 // ----------------------------------------------------------------
 // Helpers
@@ -38,6 +51,18 @@ const JST_OFFSET_MS = 9 * 3600_000;
 function startsAtJst(utcIso: string): string {
   const jst = new Date(new Date(utcIso).getTime() + JST_OFFSET_MS).toISOString();
   return `${jst.slice(0, 10)} ${jst.slice(11, 16)}`;
+}
+
+// UTC [start, end) bounds covering a JST calendar day (YYYY-MM-DD in JST).
+// The JST day runs [date 00:00 JST, date+1 00:00 JST) = [date-1 15:00Z, date 15:00Z).
+// Used to fetch a staff member's existing bookings for slot computation.
+// (Replaces a broken `${date}T-09:00:00.000Z`.replace('-09','00') that corrupted
+//  any date string containing '-09'/'-11'/'-12' and dropped JST 00:00-09:00.)
+export function jstDayWindowUtc(jstDate: string): { startUtc: string; endUtc: string } {
+  return {
+    startUtc: new Date(`${jstDate}T00:00:00+09:00`).toISOString(),
+    endUtc: `${jstDate}T15:00:00Z`,
+  };
 }
 
 async function resolveAccountIdFromLiff(c: Context<Env>): Promise<string | null> {
@@ -264,6 +289,7 @@ booking.get('/api/liff/booking/availability', async (c) => {
     to,
     now: new Date(),
     minLeadTimeMinutes: DEFAULT_ACCOUNT_SETTINGS.min_lead_time_minutes,
+    googleCredentials: googleCredentials(c.env),
   });
   return c.json(result);
 });
@@ -340,41 +366,24 @@ booking.post('/api/liff/booking/requests', async (c) => {
   const endsAt = new Date(startsAt.getTime() + menuRow.dur * 60_000);
   const blockEndsAt = new Date(endsAt.getTime() + menuRow.buffer_after_minutes * 60_000);
 
-  // Server-side availability 再検証: シフト内 / リードタイム / 既存予約と非衝突を保証する。
-  // UI フィルタだけでは公開 API への直 POST で営業時間外予約を作れてしまうため必須。
+  // Server-side availability 再検証: 曜日受付時間 / Google Calendar /
+  // リードタイム / 既存予約を、確定直前にもう一度突合する。
   const startJstDate = new Date(startsAt.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
   const startJstHHMM = new Date(startsAt.getTime() + 9 * 3600_000).toISOString().slice(11, 16);
-  const shift = await c.env.DB
-    .prepare(`SELECT start_time, end_time FROM staff_shifts WHERE staff_id = ? AND work_date = ?`)
-    .bind(body.staff_id, startJstDate)
-    .first<{ start_time: string; end_time: string }>();
-  if (!shift) return c.json({ error: 'out_of_shift' }, 422);
-  const existingBookings = await c.env.DB
-    .prepare(
-      `SELECT starts_at, block_ends_at FROM bookings
-        WHERE staff_id = ? AND status IN ('requested','confirmed')
-          AND starts_at < ? AND block_ends_at > ?`,
-    )
-    .bind(
-      body.staff_id,
-      `${startJstDate}T15:00:00Z`,
-      `${startJstDate}T-09:00:00.000Z`.replace('-09', '00'),
-    )
-    .all<{ starts_at: string; block_ends_at: string }>();
-  const slotsToday = computeSlots({
-    working: [{ start: shift.start_time, end: shift.end_time }],
-    busy: existingBookings.results.map((b) => ({
-      start: new Date(new Date(b.starts_at).getTime() + 9 * 3600_000).toISOString().slice(11, 16),
-      end: new Date(new Date(b.block_ends_at).getTime() + 9 * 3600_000).toISOString().slice(11, 16),
-    })),
-    menu: { duration_minutes: menuRow.dur, buffer_after_minutes: menuRow.buffer_after_minutes },
-    granularityMinutes: 30,
+  const latestAvailability = await getAvailability(c.env.DB, {
+    lineAccountId: accountId,
+    menuId: body.menu_id,
+    staffId: body.staff_id,
+    from: startJstDate,
+    to: startJstDate,
+    now: new Date(),
+    minLeadTimeMinutes: DEFAULT_ACCOUNT_SETTINGS.min_lead_time_minutes,
+    googleCredentials: googleCredentials(c.env),
   });
-  const slotMatched = slotsToday.some((s) => s.start === startJstHHMM);
+  const slotMatched = latestAvailability.by_staff[0]?.slots.some(
+    (slot) => slot.date === startJstDate && slot.start === startJstHHMM,
+  );
   if (!slotMatched) return c.json({ error: 'slot_not_available' }, 422);
-  // リードタイム: 現在時刻 + DEFAULT min_lead_time_minutes より前の枠は受け付けない
-  const minLeadAt = new Date(Date.now() + DEFAULT_ACCOUNT_SETTINGS.min_lead_time_minutes * 60_000);
-  if (startsAt < minLeadAt) return c.json({ error: 'lead_time_violation' }, 422);
 
   const bookingId = crypto.randomUUID();
   const nowIso = new Date().toISOString();
@@ -429,6 +438,17 @@ booking.post('/api/liff/booking/requests', async (c) => {
     return c.json(err, 409);
   }
 
+  c.executionCtx.waitUntil(
+    awardActivityMileage(c.env.DB, {
+      eventType: 'booking_created',
+      source: 'booking',
+      sourceEventId: bookingId,
+      friendId,
+      metadata: { bookingType: 'salon', menuId: body.menu_id, staffId: body.staff_id },
+      occurredAt: nowIso,
+    }),
+  );
+
   // Fire-and-forget notification — failures must not roll back the booking.
   c.executionCtx.waitUntil(
     notifyForBooking(c.env.DB, bookingId, 'requested').catch((err) =>
@@ -443,7 +463,10 @@ booking.post('/api/liff/booking/requests', async (c) => {
   if (menuRow.auto_tag_id) {
     const tagId = menuRow.auto_tag_id;
     c.executionCtx.waitUntil(
-      attachTagAndFireSideEffects(c.env.DB, friendId, tagId)
+      attachTagAndFireSideEffects(c.env.DB, friendId, tagId, {
+        defaultAccessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN,
+        workerUrl: c.env.WORKER_URL,
+      })
         .then(() => undefined)
         .catch((err) => console.error('booking auto-tag failed:', err)),
     );
@@ -722,6 +745,7 @@ booking.get('/api/booking/admin/availability', async (c) => {
     to,
     now: new Date(),
     minLeadTimeMinutes: 0,
+    googleCredentials: googleCredentials(c.env),
   });
   return c.json(result);
 });
@@ -751,6 +775,11 @@ booking.post('/api/booking/admin/bookings', async (c) => {
   if (!friend) return c.json({ error: 'friend_not_found' }, 404);
   if (friend.is_following === 0) return c.json({ error: 'cannot_book' }, 403);
 
+  // staff が同じ account に属することを保証（別 tenant の staff への予約を防ぐ）。
+  if (!(await assertStaffInAccount(c.env.DB, body.staff_id, accountId))) {
+    return c.json({ error: 'staff_not_found' }, 404);
+  }
+
   const menuRow = await c.env.DB
     .prepare(
       `SELECT m.id, m.duration_minutes, m.buffer_after_minutes, m.base_price,
@@ -778,36 +807,22 @@ booking.post('/api/booking/admin/bookings', async (c) => {
   const endsAt = new Date(startsAt.getTime() + menuRow.dur * 60_000);
   const blockEndsAt = new Date(endsAt.getTime() + menuRow.buffer_after_minutes * 60_000);
 
-  // Shift + slot validation — same shape as the LIFF create route.
+  // Recurring-hours + Google Calendar + internal-booking validation.
   const startJstDate = new Date(startsAt.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
   const startJstHHMM = new Date(startsAt.getTime() + 9 * 3600_000).toISOString().slice(11, 16);
-  const shift = await c.env.DB
-    .prepare(`SELECT start_time, end_time FROM staff_shifts WHERE staff_id = ? AND work_date = ?`)
-    .bind(body.staff_id, startJstDate)
-    .first<{ start_time: string; end_time: string }>();
-  if (!shift) return c.json({ error: 'out_of_shift' }, 422);
-  const existingBookings = await c.env.DB
-    .prepare(
-      `SELECT starts_at, block_ends_at FROM bookings
-        WHERE staff_id = ? AND status IN ('requested','confirmed')
-          AND starts_at < ? AND block_ends_at > ?`,
-    )
-    .bind(
-      body.staff_id,
-      `${startJstDate}T15:00:00Z`,
-      `${startJstDate}T-09:00:00.000Z`.replace('-09', '00'),
-    )
-    .all<{ starts_at: string; block_ends_at: string }>();
-  const slotsToday = computeSlots({
-    working: [{ start: shift.start_time, end: shift.end_time }],
-    busy: existingBookings.results.map((b) => ({
-      start: new Date(new Date(b.starts_at).getTime() + 9 * 3600_000).toISOString().slice(11, 16),
-      end: new Date(new Date(b.block_ends_at).getTime() + 9 * 3600_000).toISOString().slice(11, 16),
-    })),
-    menu: { duration_minutes: menuRow.dur, buffer_after_minutes: menuRow.buffer_after_minutes },
-    granularityMinutes: 30,
+  const latestAvailability = await getAvailability(c.env.DB, {
+    lineAccountId: accountId,
+    menuId: body.menu_id,
+    staffId: body.staff_id,
+    from: startJstDate,
+    to: startJstDate,
+    now: new Date(),
+    minLeadTimeMinutes: 0,
+    googleCredentials: googleCredentials(c.env),
   });
-  if (!slotsToday.some((s) => s.start === startJstHHMM)) {
+  if (!latestAvailability.by_staff[0]?.slots.some(
+    (slot) => slot.date === startJstDate && slot.start === startJstHHMM,
+  )) {
     return c.json({ error: 'slot_not_available' }, 422);
   }
 
@@ -857,12 +872,24 @@ booking.post('/api/booking/admin/bookings', async (c) => {
     startsAt,
     now: new Date(),
   });
+  let calendarSync: 'not_configured' | 'synced' | 'failed' = 'not_configured';
+  try {
+    const synced = await syncConfirmedBookingToGoogle(
+      c.env.DB,
+      googleCredentials(c.env),
+      bookingId,
+    );
+    calendarSync = synced.synced ? 'synced' : 'not_configured';
+  } catch (error) {
+    calendarSync = 'failed';
+    console.error('Google Calendar sync (proxy-create) failed:', error);
+  }
   c.executionCtx.waitUntil(
     notifyForBooking(c.env.DB, bookingId, 'approved').catch((err) =>
       console.error('booking notify (proxy-create) failed:', err),
     ),
   );
-  return c.json({ booking_id: bookingId, status: 'confirmed' }, 201);
+  return c.json({ booking_id: bookingId, status: 'confirmed', calendar_sync: calendarSync }, 201);
 });
 
 booking.get('/api/booking/admin/staff', async (c) => {
@@ -1043,6 +1070,167 @@ booking.put('/api/booking/admin/staff/:id/menus', async (c) => {
 
 // ---- shifts ----
 
+booking.get('/api/booking/admin/staff/:id/availability-rules', async (c) => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  const staffId = c.req.param('id');
+  if (!(await assertStaffInAccount(c.env.DB, staffId, accountId))) {
+    return c.json({ error: 'staff_not_found_in_account' }, 404);
+  }
+  const rows = await c.env.DB
+    .prepare(
+      `SELECT id, weekday, start_time, end_time, is_active
+         FROM staff_availability_rules
+        WHERE staff_id = ?
+        ORDER BY weekday ASC`,
+    )
+    .bind(staffId)
+    .all();
+  return c.json({ rules: rows.results });
+});
+
+booking.put('/api/booking/admin/staff/:id/availability-rules', async (c) => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  const staffId = c.req.param('id');
+  if (!(await assertStaffInAccount(c.env.DB, staffId, accountId))) {
+    return c.json({ error: 'staff_not_found_in_account' }, 404);
+  }
+  const body = await c.req.json<{
+    rules: Array<{ weekday: number; start_time: string; end_time: string }>;
+  }>();
+  if (!Array.isArray(body.rules)) return c.json({ error: 'invalid_rules' }, 400);
+  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const weekdays = new Set<number>();
+  for (const rule of body.rules) {
+    if (!Number.isInteger(rule.weekday) || rule.weekday < 0 || rule.weekday > 6) {
+      return c.json({ error: 'invalid_weekday' }, 422);
+    }
+    if (weekdays.has(rule.weekday)) return c.json({ error: 'duplicate_weekday' }, 422);
+    weekdays.add(rule.weekday);
+    if (!hhmm.test(rule.start_time) || !hhmm.test(rule.end_time) || rule.start_time >= rule.end_time) {
+      return c.json({ error: 'invalid_time_range' }, 422);
+    }
+  }
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(`DELETE FROM staff_availability_rules WHERE staff_id = ?`).bind(staffId),
+    ...body.rules.map((rule) =>
+      c.env.DB
+        .prepare(
+          `INSERT INTO staff_availability_rules
+            (id, staff_id, weekday, start_time, end_time, is_active)
+           VALUES (?, ?, ?, ?, ?, 1)`,
+        )
+        .bind(crypto.randomUUID(), staffId, rule.weekday, rule.start_time, rule.end_time),
+    ),
+  ];
+  await c.env.DB.batch(statements);
+  return c.json({ ok: true, count: body.rules.length });
+});
+
+booking.get('/api/booking/admin/staff/:id/google-calendar', async (c) => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  const staffId = c.req.param('id');
+  if (!(await assertStaffInAccount(c.env.DB, staffId, accountId))) {
+    return c.json({ error: 'staff_not_found_in_account' }, 404);
+  }
+  const connection = await c.env.DB
+    .prepare(
+      `SELECT id, calendar_id, auth_type, is_active, last_verified_at, last_error
+         FROM google_calendar_connections
+        WHERE line_account_id = ? AND staff_id = ? AND is_active = 1
+        LIMIT 1`,
+    )
+    .bind(accountId, staffId)
+    .first();
+  return c.json({
+    connection,
+    service_account: {
+      configured: Boolean(
+        c.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && c.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
+      ),
+      email: c.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? null,
+    },
+  });
+});
+
+booking.put('/api/booking/admin/staff/:id/google-calendar', async (c) => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  const staffId = c.req.param('id');
+  if (!(await assertStaffInAccount(c.env.DB, staffId, accountId))) {
+    return c.json({ error: 'staff_not_found_in_account' }, 404);
+  }
+  const body = await c.req.json<{ calendar_id?: string }>();
+  const calendarId = body.calendar_id?.trim();
+  if (!calendarId || calendarId.length > 1024 || /[\r\n]/.test(calendarId)) {
+    return c.json({ error: 'invalid_calendar_id' }, 422);
+  }
+  const existing = await c.env.DB
+    .prepare(
+      `SELECT id FROM google_calendar_connections
+        WHERE line_account_id = ? AND staff_id = ? LIMIT 1`,
+    )
+    .bind(accountId, staffId)
+    .first<{ id: string }>();
+  const connectionId = existing?.id ?? crypto.randomUUID();
+  try {
+    await verifyStaffCalendarConnection({
+      id: connectionId,
+      calendar_id: calendarId,
+      auth_type: 'service_account',
+      access_token: null,
+    }, googleCredentials(c.env));
+  } catch (error) {
+    console.error('Google Calendar verification failed:', error);
+    const message = error instanceof Error ? error.message : String(error);
+    const status = message === 'google_service_account_not_configured' ? 503 : 422;
+    return c.json({ error: status === 503 ? 'service_account_not_configured' : 'calendar_not_accessible' }, status);
+  }
+  const now = new Date().toISOString();
+  if (existing) {
+    await c.env.DB
+      .prepare(
+        `UPDATE google_calendar_connections
+            SET calendar_id = ?, auth_type = 'service_account', is_active = 1,
+                last_verified_at = ?, last_error = NULL, updated_at = ?
+          WHERE id = ? AND line_account_id = ? AND staff_id = ?`,
+      )
+      .bind(calendarId, now, now, connectionId, accountId, staffId)
+      .run();
+  } else {
+    await c.env.DB
+      .prepare(
+        `INSERT INTO google_calendar_connections
+          (id, calendar_id, line_account_id, staff_id, auth_type, is_active,
+           last_verified_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'service_account', 1, ?, ?, ?)`,
+      )
+      .bind(connectionId, calendarId, accountId, staffId, now, now, now)
+      .run();
+  }
+  return c.json({ ok: true, calendar_id: calendarId, last_verified_at: now });
+});
+
+booking.delete('/api/booking/admin/staff/:id/google-calendar', async (c) => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  const staffId = c.req.param('id');
+  if (!(await assertStaffInAccount(c.env.DB, staffId, accountId))) {
+    return c.json({ error: 'staff_not_found_in_account' }, 404);
+  }
+  await c.env.DB
+    .prepare(
+      `UPDATE google_calendar_connections
+          SET is_active = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
+        WHERE line_account_id = ? AND staff_id = ? AND is_active = 1`,
+    )
+    .bind(accountId, staffId)
+    .run();
+  return c.json({ ok: true });
+});
+
 booking.get('/api/booking/admin/staff/:id/shifts', async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
@@ -1219,6 +1407,11 @@ booking.patch('/api/booking/admin/requests/:id', async (c) => {
       startsAt: new Date(row.starts_at),
       now: new Date(),
     });
+    try {
+      await syncConfirmedBookingToGoogle(c.env.DB, googleCredentials(c.env), id);
+    } catch (error) {
+      console.error('Google Calendar sync (approve) failed:', error);
+    }
     c.executionCtx.waitUntil(
       notifyForBooking(c.env.DB, id, 'approved').catch((err) =>
         console.error('booking notify (approved) failed:', err),
@@ -1237,6 +1430,11 @@ booking.patch('/api/booking/admin/requests/:id', async (c) => {
       )
       .bind(id)
       .run();
+    c.executionCtx.waitUntil(
+      removeBookingFromGoogle(c.env.DB, googleCredentials(c.env), id).catch((error) =>
+        console.error('Google Calendar delete failed:', error),
+      ),
+    );
   }
 
   return c.json({ status: next });
