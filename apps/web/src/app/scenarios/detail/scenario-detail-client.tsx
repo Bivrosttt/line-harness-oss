@@ -71,6 +71,7 @@ function formatScheduleLabel(mode: DeliveryMode | undefined, step: ScenarioStep)
 
 interface StepFormState {
   stepOrder: number
+  title: string
   schedule: ScheduleValue
   messageType: MessageType
   messageContent: string
@@ -82,6 +83,7 @@ interface StepFormState {
 function emptyStepForm(stepOrder: number): StepFormState {
   return {
     stepOrder,
+    title: '',
     schedule: { ...emptySchedule },
     messageType: 'text',
     messageContent: '',
@@ -253,6 +255,7 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
     const ui = uiFromOffsetMinutes(step.offsetMinutes)
     setStepForm({
       stepOrder: step.stepOrder,
+      title: step.title ?? '',
       schedule: {
         delayMinutes: step.delayMinutes,
         offsetDays: step.offsetDays ?? 0,
@@ -326,6 +329,7 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
       }
       const payload = {
         stepOrder: stepForm.stepOrder,
+        title: stepForm.title.trim(),
         ...schedulePayload,
         messageType: payloadMessageType,
         messageContent: payloadMessageContent,
@@ -404,6 +408,18 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
             value={stepForm.stepOrder}
             onChange={(e) => setStepForm({ ...stepForm, stepOrder: Number(e.target.value) })}
           />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-gray-600 mb-1">管理用タイトル</label>
+          <input
+            type="text"
+            maxLength={120}
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+            placeholder="例：初回あいさつ・チェックリスト案内"
+            value={stepForm.title}
+            onChange={(e) => setStepForm({ ...stepForm, title: e.target.value })}
+          />
+          <p className="text-xs text-gray-400 mt-1">運営側だけが見るタイトルです。LINEの配信本文には入りません。</p>
         </div>
         <ScheduleInput
           mode={deliveryMode}
@@ -742,6 +758,11 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
                         {step.stepOrder}
                       </span>
                       <span className="text-xs text-gray-500">{formatScheduleLabel(deliveryMode, step)}</span>
+                      {step.title && (
+                        <span className="text-sm font-semibold text-gray-800 truncate max-w-[28rem]" title={step.title}>
+                          {step.title}
+                        </span>
+                      )}
                       <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
                         step.messageType === 'text' ? 'bg-blue-50 text-blue-600' :
                         step.messageType === 'image' ? 'bg-purple-50 text-purple-600' :

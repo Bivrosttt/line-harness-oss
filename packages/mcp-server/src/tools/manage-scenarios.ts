@@ -18,6 +18,7 @@ export function registerManageScenarios(server: McpServer): void {
       triggerTagId: z.string().nullable().optional().describe("Trigger tag ID (for update)"),
       isActive: z.boolean().optional().describe("Active status (for update)"),
       stepOrder: z.number().optional().describe("Step order number (for add_step, update_step)"),
+      title: z.string().optional().describe("Operator-facing step title (not sent to LINE; for add_step, update_step)"),
       delayMinutes: z.number().optional().describe("Delay in minutes (for add_step, update_step)"),
       messageType: z.enum(["text", "image", "flex"]).optional().describe("Message type (for add_step, update_step)"),
       messageContent: z.string().optional().describe("Message content (for add_step, update_step)"),
@@ -37,7 +38,7 @@ export function registerManageScenarios(server: McpServer): void {
       onReachTagId: z.string().nullable().optional().describe("Tag ID to attach on step reach (for add_step, update_step; null clears)"),
       accountId: z.string().optional().describe("LINE account ID for list (uses default if omitted)"),
     },
-    async ({ action, scenarioId, stepId, name, description, triggerType, triggerTagId, isActive, stepOrder, delayMinutes, messageType, messageContent, conditionType, conditionValue, nextStepOnFalse, templateId, onReachTagId, accountId }) => {
+    async ({ action, scenarioId, stepId, name, description, triggerType, triggerTagId, isActive, stepOrder, title, delayMinutes, messageType, messageContent, conditionType, conditionValue, nextStepOnFalse, templateId, onReachTagId, accountId }) => {
       try {
         const client = getClient();
 
@@ -74,7 +75,7 @@ export function registerManageScenarios(server: McpServer): void {
             throw new Error("stepOrder, delayMinutes, messageType, messageContent are required for add_step");
           }
           const step = await client.scenarios.addStep(scenarioId, {
-            stepOrder, delayMinutes, messageType, messageContent,
+            stepOrder, title, delayMinutes, messageType, messageContent,
             conditionType: conditionType ?? null, conditionValue: conditionValue ?? null, nextStepOnFalse: nextStepOnFalse ?? null,
             templateId: templateId ?? null, onReachTagId: onReachTagId ?? null,
           });
@@ -85,6 +86,7 @@ export function registerManageScenarios(server: McpServer): void {
           if (!stepId) throw new Error("stepId is required for update_step");
           const input: Record<string, unknown> = {};
           if (stepOrder !== undefined) input.stepOrder = stepOrder;
+          if (title !== undefined) input.title = title;
           if (delayMinutes !== undefined) input.delayMinutes = delayMinutes;
           if (messageType !== undefined) input.messageType = messageType;
           if (messageContent !== undefined) input.messageContent = messageContent;

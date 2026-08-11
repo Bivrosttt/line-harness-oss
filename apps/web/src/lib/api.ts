@@ -370,6 +370,7 @@ export const api = {
       id: string,
       data: {
         stepOrder: number
+        title?: string
         messageType: ScenarioStep['messageType']
         messageContent: string
         delayMinutes?: number
@@ -389,6 +390,7 @@ export const api = {
       stepId: string,
       data: {
         stepOrder?: number
+        title?: string
         messageType?: ScenarioStep['messageType']
         messageContent?: string
         delayMinutes?: number
@@ -418,6 +420,7 @@ export const api = {
         startAt: string
         steps: Array<{
           stepOrder: number
+          title: string
           deliveryAt: string
           deliveryAtLabel: string
           messageType: string

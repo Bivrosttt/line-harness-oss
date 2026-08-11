@@ -55,6 +55,7 @@
     "046_link_tracking_controls.sql",
     "047_affiliate_offers.sql",
     "048_chats_friend_unique.sql",
+    "048_content_pages.sql",
     "049_tracked_links_short_code.sql",
     "050_tracked_links_auto_dedup.sql",
     "051_booking_recurring_availability_google_calendar.sql",
@@ -70,7 +71,8 @@
     "063_webinar_instagram_mileage.sql",
     "064_async_mileage_and_tag_policy.sql",
     "065_following_loyalty_mileage.sql",
-    "066_referral_quality_mileage.sql"
+    "066_referral_quality_mileage.sql",
+    "067_scenario_step_titles.sql"
   ],
-  "migrationCount": 71
+  "migrationCount": 73
 }

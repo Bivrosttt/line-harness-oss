@@ -53,6 +53,7 @@ function serializeStep(row: DbScenarioStep) {
     id: row.id,
     scenarioId: row.scenario_id,
     stepOrder: row.step_order,
+    title: row.title ?? '',
     delayMinutes: row.delay_minutes,
     offsetDays: row.offset_days ?? null,
     offsetMinutes: row.offset_minutes ?? null,
@@ -335,6 +336,7 @@ scenarios.post('/api/scenarios/:id/steps', async (c) => {
     const scenarioId = c.req.param('id');
     const body = await c.req.json<{
       stepOrder: number;
+      title?: string;
       delayMinutes?: number;
       offsetDays?: number;
       offsetMinutes?: number;
@@ -388,6 +390,7 @@ scenarios.post('/api/scenarios/:id/steps', async (c) => {
     const step = await createScenarioStep(c.env.DB, {
       scenarioId,
       stepOrder: body.stepOrder,
+      title: body.title,
       delayMinutes: body.delayMinutes ?? 0,
       messageType: body.messageType,
       messageContent: body.messageContent,
@@ -415,6 +418,7 @@ scenarios.put('/api/scenarios/:id/steps/:stepId', async (c) => {
     const stepId = c.req.param('stepId');
     const body = await c.req.json<{
       stepOrder?: number;
+      title?: string;
       delayMinutes?: number;
       offsetDays?: number;
       offsetMinutes?: number;
@@ -549,6 +553,7 @@ scenarios.put('/api/scenarios/:id/steps/:stepId', async (c) => {
 
     const updated = await updateScenarioStep(c.env.DB, stepId, {
       step_order: body.stepOrder,
+      title: body.title,
       delay_minutes: body.delayMinutes,
       message_type: effectiveMessageType,
       message_content: effectiveMessageContent,
@@ -674,7 +679,7 @@ scenarios.get('/api/scenarios/:id/preview', async (c) => {
 
     const stepsResult = await c.env.DB
       .prepare(
-        `SELECT id, step_order, delay_minutes, offset_days, offset_minutes, delivery_time,
+        `SELECT id, step_order, title, delay_minutes, offset_days, offset_minutes, delivery_time,
                 template_id, message_type, message_content
          FROM scenario_steps WHERE scenario_id = ? ORDER BY step_order ASC`,
       )
@@ -682,6 +687,7 @@ scenarios.get('/api/scenarios/:id/preview', async (c) => {
       .all<{
         id: string;
         step_order: number;
+        title: string;
         delay_minutes: number;
         offset_days: number | null;
         offset_minutes: number | null;
@@ -733,6 +739,7 @@ scenarios.get('/api/scenarios/:id/preview', async (c) => {
       const wd = WEEKDAY_JA[at.getDay()];
       return {
         stepOrder: step.step_order,
+        title: step.title ?? '',
         deliveryAt: at.toISOString().slice(0, -1) + '+09:00',
         deliveryAtLabel: `Day ${day} ${hh}:${mm} (${wd})`,
         messageType: resolved.messageType,

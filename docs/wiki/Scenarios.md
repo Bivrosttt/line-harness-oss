@@ -26,6 +26,7 @@
 | `id` | TEXT (UUID) | 主キー |
 | `scenario_id` | TEXT | 親シナリオID |
 | `step_order` | INTEGER | ステップ順序（1始まり） |
+| `title` | TEXT | 運営用ステップタイトル（LINEには配信されない） |
 | `delay_minutes` | INTEGER | 前ステップからの遅延（分） |
 | `message_type` | TEXT | `text` / `image` / `flex` |
 | `message_content` | TEXT | メッセージ内容（text or JSON文字列） |

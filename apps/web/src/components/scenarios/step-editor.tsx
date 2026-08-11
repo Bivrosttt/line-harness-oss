@@ -6,7 +6,7 @@ import type { ScenarioStep, MessageType } from '@line-crm/shared'
 interface StepEditorProps {
   step?: ScenarioStep
   stepOrder: number
-  onSave: (data: { stepOrder: number; delayMinutes: number; messageType: MessageType; messageContent: string }) => Promise<void>
+  onSave: (data: { stepOrder: number; title: string; delayMinutes: number; messageType: MessageType; messageContent: string }) => Promise<void>
   onCancel: () => void
 }
 
@@ -33,6 +33,7 @@ export default function StepEditor({ step, stepOrder, onSave, onCancel }: StepEd
   const [days, setDays] = useState(initial.days)
   const [hours, setHours] = useState(initial.hours)
   const [mins, setMins] = useState(initial.mins)
+  const [title, setTitle] = useState(step?.title ?? '')
   const [messageType, setMessageType] = useState<MessageType>(step?.messageType ?? 'text')
   const [messageContent, setMessageContent] = useState(step?.messageContent ?? '')
   const [saving, setSaving] = useState(false)
@@ -56,6 +57,7 @@ export default function StepEditor({ step, stepOrder, onSave, onCancel }: StepEd
     try {
       await onSave({
         stepOrder,
+        title: title.trim(),
         delayMinutes: displayToMinutes(days, hours, mins),
         messageType,
         messageContent,
@@ -72,6 +74,19 @@ export default function StepEditor({ step, stepOrder, onSave, onCancel }: StepEd
       <h3 className="text-sm font-semibold text-gray-800">
         {step ? 'ステップを編集' : `ステップ ${stepOrder} を追加`}
       </h3>
+
+      <div>
+        <label className="block text-xs font-medium text-gray-600 mb-1">管理用タイトル</label>
+        <input
+          type="text"
+          maxLength={120}
+          className="w-full border border-gray-300 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+          placeholder="例：初回あいさつ・チェックリスト案内"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <p className="text-xs text-gray-400 mt-1">運営側だけが見るタイトルです。</p>
+      </div>
 
       {/* Delay settings */}
       <div>

@@ -255,6 +255,31 @@ CREATE TABLE chats (
   updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours'))
 , line_account_id TEXT);
 
+CREATE TABLE content_page_views (
+  id               TEXT PRIMARY KEY,
+  content_page_id  TEXT NOT NULL REFERENCES content_pages(id) ON DELETE CASCADE,
+  friend_id        TEXT REFERENCES friends(id) ON DELETE SET NULL,
+  line_account_id  TEXT REFERENCES line_accounts(id) ON DELETE SET NULL,
+  ref              TEXT,
+  user_agent       TEXT,
+  created_at       TEXT NOT NULL
+);
+
+CREATE TABLE content_pages (
+  id               TEXT PRIMARY KEY,
+  line_account_id  TEXT REFERENCES line_accounts(id) ON DELETE SET NULL,
+  name             TEXT NOT NULL,
+  description      TEXT,
+  blocks           TEXT NOT NULL DEFAULT '[]',
+  is_active        INTEGER NOT NULL DEFAULT 0,
+  view_count       INTEGER NOT NULL DEFAULT 0,
+  og_title         TEXT,
+  og_description   TEXT,
+  og_image_url     TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
 CREATE TABLE conversion_events (
   id                   TEXT PRIMARY KEY,
   conversion_point_id  TEXT NOT NULL REFERENCES conversion_points (id) ON DELETE CASCADE,
@@ -799,6 +824,7 @@ CREATE TABLE scenario_steps (
   id              TEXT PRIMARY KEY,
   scenario_id     TEXT NOT NULL REFERENCES scenarios (id) ON DELETE CASCADE,
   step_order      INTEGER NOT NULL,
+  title           TEXT NOT NULL DEFAULT '',
   delay_minutes   INTEGER NOT NULL DEFAULT 0,
   message_type    TEXT NOT NULL CHECK (message_type IN ('text', 'image', 'flex')),
   message_content TEXT NOT NULL,
@@ -1162,6 +1188,12 @@ CREATE UNIQUE INDEX idx_chats_friend_unique ON chats (friend_id);
 CREATE INDEX idx_chats_operator ON chats (operator_id);
 
 CREATE INDEX idx_chats_status ON chats (status);
+
+CREATE INDEX idx_content_page_views_page
+  ON content_page_views(content_page_id, created_at DESC);
+
+CREATE INDEX idx_content_pages_account
+  ON content_pages(line_account_id, created_at DESC);
 
 CREATE INDEX idx_conversion_events_affiliate ON conversion_events (affiliate_code);
 

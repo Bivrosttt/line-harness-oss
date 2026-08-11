@@ -11,6 +11,7 @@ interface Props {
 
 interface PreviewStep {
   stepOrder: number
+  title: string
   deliveryAt: string
   deliveryAtLabel: string
   messageType: string
@@ -90,6 +91,7 @@ export default function BulkPreviewModal({ open, scenarioId, onClose }: Props) {
               >
                 <summary className="cursor-pointer text-sm flex items-center gap-2 list-none">
                   <span className="font-mono text-gray-500 w-8">#{s.stepOrder}</span>
+                  <span className="text-gray-700 font-medium truncate max-w-[16rem]">{s.title || '無題のステップ'}</span>
                   <span className="text-gray-700 flex-1">{s.deliveryAtLabel}</span>
                   <span className="text-xs text-blue-600">{s.messageType}</span>
                   <span className="text-gray-400 group-open:rotate-90 transition-transform">▶</span>

@@ -163,6 +163,8 @@ export interface ScenarioStep {
   scenarioId: string;
   /** ステップ順序 (1始まり) */
   stepOrder: number;
+  /** 運営用タイトル。LINE配信本文には含まれない */
+  title: string;
   /** 前のステップからの遅延時間 (分) — relative mode のみ意味あり、他モードは 0 */
   delayMinutes: number;
   /** 購読開始からの経過日数 — elapsed / absolute_time mode 用 */

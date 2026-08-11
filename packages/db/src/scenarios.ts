@@ -22,6 +22,7 @@ export interface ScenarioStep {
   id: string;
   scenario_id: string;
   step_order: number;
+  title: string;
   delay_minutes: number;
   message_type: MessageType;
   message_content: string;
@@ -196,6 +197,7 @@ export async function deleteScenario(db: D1Database, id: string): Promise<void> 
 export interface CreateScenarioStepInput {
   scenarioId: string;
   stepOrder: number;
+  title?: string;
   delayMinutes?: number;
   messageType: MessageType;
   messageContent: string;
@@ -219,17 +221,18 @@ export async function createScenarioStep(
   await db
     .prepare(
       `INSERT INTO scenario_steps
-       (id, scenario_id, step_order, delay_minutes, message_type, message_content,
+       (id, scenario_id, step_order, title, delay_minutes, message_type, message_content,
         condition_type, condition_value, next_step_on_false,
         offset_days, offset_minutes, delivery_time,
         template_id, on_reach_tag_id,
         created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
       input.scenarioId,
       input.stepOrder,
+      input.title?.trim() ?? '',
       input.delayMinutes ?? 0,
       input.messageType,
       input.messageContent,
@@ -255,6 +258,7 @@ export type UpdateScenarioStepInput = Partial<
   Pick<
     ScenarioStep,
     | 'step_order'
+    | 'title'
     | 'delay_minutes'
     | 'message_type'
     | 'message_content'
@@ -280,6 +284,10 @@ export async function updateScenarioStep(
   if (updates.step_order !== undefined) {
     fields.push('step_order = ?');
     values.push(updates.step_order);
+  }
+  if (updates.title !== undefined) {
+    fields.push('title = ?');
+    values.push(updates.title.trim());
   }
   if (updates.delay_minutes !== undefined) {
     fields.push('delay_minutes = ?');

@@ -99,6 +99,8 @@ export interface ScenarioStep {
   id: string
   scenarioId: string
   stepOrder: number
+  /** Operator-facing title; not included in LINE delivery content. */
+  title: string
   /** relative mode の遅延分 (他モードは 0) */
   delayMinutes: number
   /** elapsed/absolute_time mode の購読開始からの日数 */
@@ -131,6 +133,8 @@ export interface CreateScenarioInput {
 
 export interface CreateStepInput {
   stepOrder: number
+  /** 運営用タイトル。省略時は空欄 */
+  title?: string
   /** relative mode 用 (他モードでは省略) */
   delayMinutes?: number
   /** elapsed / absolute_time mode 用 */
@@ -160,6 +164,7 @@ export interface UpdateScenarioInput {
 
 export interface UpdateStepInput {
   stepOrder?: number
+  title?: string
   delayMinutes?: number
   offsetDays?: number
   offsetMinutes?: number
