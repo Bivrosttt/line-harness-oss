@@ -137,6 +137,128 @@ function ImagePreview({ content }: { content: string }) {
   }
 }
 
+function PhonePreview({
+  steps,
+  selectedStepOrder,
+  onSelectStep,
+  templates,
+  deliveryMode,
+}: {
+  steps: ScenarioStep[]
+  selectedStepOrder: number | null
+  onSelectStep: (stepOrder: number) => void
+  templates: TemplateOpt[]
+  deliveryMode: DeliveryMode
+}) {
+  const sorted = [...steps].sort((a, b) => a.stepOrder - b.stepOrder)
+  const selectedIndex = Math.max(0, sorted.findIndex((step) => step.stepOrder === selectedStepOrder))
+  const selected = sorted[selectedIndex]
+  if (!selected) return null
+
+  const visibleMessages = sorted.slice(Math.max(0, selectedIndex - 2), selectedIndex + 1)
+  const resolveContent = (step: ScenarioStep) => {
+    const template = step.templateId ? templates.find((item) => item.id === step.templateId) : null
+    return {
+      type: (template?.messageType ?? step.messageType) as MessageType,
+      content: template?.messageContent ?? step.messageContent,
+    }
+  }
+  const selectedMessage = resolveContent(selected)
+
+  return (
+    <aside className="xl:sticky xl:top-6 self-start rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">メッセージプレビュー</h3>
+          <p className="mt-0.5 text-xs text-gray-400">ステップを選ぶと送信イメージを確認できます</p>
+        </div>
+        <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2 py-1 text-[11px] font-medium text-green-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+          配信イメージ
+        </span>
+      </div>
+
+      <div className="mx-auto w-full max-w-[292px] rounded-[2.5rem] bg-gray-950 p-2 shadow-xl ring-1 ring-gray-900/10">
+        <div className="overflow-hidden rounded-[2rem] bg-[#eef4ef]">
+          <div className="relative flex items-center justify-center bg-[#06C755] px-4 py-3 text-white">
+            <span className="absolute left-4 text-lg leading-none">‹</span>
+            <div className="text-center">
+              <p className="text-[11px] font-semibold">AI顧問室</p>
+              <p className="text-[9px] text-white/75">公式アカウント</p>
+            </div>
+            <span className="absolute right-4 text-sm">⋯</span>
+          </div>
+
+          <div className="h-[440px] overflow-y-auto px-3 py-4">
+            <p className="mb-4 text-center text-[10px] text-gray-400">今日</p>
+            <div className="space-y-3">
+              {visibleMessages.map((step) => {
+                const message = resolveContent(step)
+                const isSelected = step.stepOrder === selected.stepOrder
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => onSelectStep(step.stepOrder)}
+                    className={`group flex w-full items-end gap-1.5 text-left ${isSelected ? 'opacity-100' : 'opacity-65 hover:opacity-100'}`}
+                    aria-label={`ステップ${step.stepOrder}をプレビュー`}
+                  >
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-semibold text-green-600 shadow-sm">
+                      A
+                    </div>
+                    <div className={`min-w-0 flex-1 rounded-2xl rounded-bl-md border px-3 py-2 shadow-sm ${isSelected ? 'border-green-200 bg-white' : 'border-transparent bg-white/80'}`}>
+                      <p className="mb-1 text-[9px] font-medium text-green-600">ステップ {step.stepOrder}</p>
+                      {message.type === 'text' ? (
+                        <p className="whitespace-pre-wrap break-words text-[11px] leading-[1.55] text-gray-700 line-clamp-8">{message.content}</p>
+                      ) : message.type === 'flex' ? (
+                        <div className="max-h-40 overflow-hidden"><FlexPreview content={message.content} /></div>
+                      ) : (
+                        <div className="max-h-40 overflow-hidden"><ImagePreview content={message.content} /></div>
+                      )}
+                      <p className="mt-1 text-right text-[9px] text-gray-400">AI顧問室 · 送信済み</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 border-t border-gray-200/80 bg-white/80 px-3 py-2">
+            <div className="flex-1 rounded-full bg-gray-100 px-3 py-2 text-[10px] text-gray-400">メッセージを入力</div>
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#06C755] text-sm text-white">＋</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto mt-3 flex max-w-[292px] items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => sorted[Math.max(0, selectedIndex - 1)] && onSelectStep(sorted[selectedIndex - 1].stepOrder)}
+          disabled={selectedIndex === 0}
+          className="min-h-[36px] rounded-lg px-3 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+        >
+          ← 前のステップ
+        </button>
+        <span className="text-[11px] tabular-nums text-gray-400">{formatScheduleLabel(deliveryMode, selected)}</span>
+        <button
+          type="button"
+          onClick={() => sorted[selectedIndex + 1] && onSelectStep(sorted[selectedIndex + 1].stepOrder)}
+          disabled={selectedIndex === sorted.length - 1}
+          className="min-h-[36px] rounded-lg px-3 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+        >
+          次のステップ →
+        </button>
+      </div>
+
+      <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500">
+        <span className="font-medium text-gray-700">表示中:</span>{' '}
+        <span className="break-words">{selected.title || `ステップ ${selected.stepOrder}`}</span>
+        <span className="ml-1 text-gray-400">（{selectedMessage.type === 'text' ? 'テキスト' : selectedMessage.type === 'flex' ? 'Flex' : '画像'}）</span>
+      </div>
+    </aside>
+  )
+}
+
 export default function ScenarioDetailClient({ scenarioId }: { scenarioId: string }) {
   const id = scenarioId
 
@@ -159,6 +281,7 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
   const [stats, setStats] = useState<ScenarioStats | null>(null)
   const [templates, setTemplates] = useState<TemplateOpt[]>([])
   const [tags, setTags] = useState<TagOpt[]>([])
+  const [selectedStepOrder, setSelectedStepOrder] = useState<number | null>(null)
 
   const deliveryMode: DeliveryMode = (scenario?.deliveryMode ?? 'relative') as DeliveryMode
 
@@ -169,6 +292,7 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
       const res = await api.scenarios.get(id)
       if (res.success) {
         setScenario(res.data)
+        setSelectedStepOrder((current) => current ?? res.data.steps[0]?.stepOrder ?? null)
         setEditForm({
           name: res.data.name,
           description: res.data.description ?? '',
@@ -711,7 +835,8 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
         )}
       </div>
 
-      {/* Steps */}
+      {/* Steps + phone preview */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] items-start gap-6">
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-gray-800">ステップ一覧</h3>
@@ -746,70 +871,27 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
             {sortedSteps.map((step, idx) => (
               <div
                 key={step.id}
-                className="border border-gray-200 rounded-lg p-4 hover:border-gray-300 transition-colors"
+                className={`border rounded-lg p-3 transition-colors ${selectedStepOrder === step.stepOrder ? 'border-green-300 bg-green-50/40' : 'border-gray-200 hover:border-gray-300'}`}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStepOrder(step.stepOrder)}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-1 text-left hover:bg-white/70"
+                    aria-pressed={selectedStepOrder === step.stepOrder}
+                    title="このステップをスマホプレビューに表示"
+                  >
                       <span
                         className="inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold text-white shrink-0"
                         style={{ backgroundColor: '#06C755' }}
                       >
                         {step.stepOrder}
                       </span>
-                      <span className="text-xs text-gray-500">{formatScheduleLabel(deliveryMode, step)}</span>
-                      {step.title && (
-                        <span className="text-sm font-semibold text-gray-800 truncate max-w-[28rem]" title={step.title}>
-                          {step.title}
-                        </span>
-                      )}
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                        step.messageType === 'text' ? 'bg-blue-50 text-blue-600' :
-                        step.messageType === 'image' ? 'bg-purple-50 text-purple-600' :
-                        'bg-orange-50 text-orange-600'
-                      }`}>
-                        {messageTypeOptions.find(o => o.value === step.messageType)?.label ?? step.messageType}
+                      <span className="shrink-0 text-[11px] text-gray-500">{formatScheduleLabel(deliveryMode, step)}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-800" title={step.title || `ステップ ${step.stepOrder}`}>
+                        {step.title || `ステップ ${step.stepOrder}`}
                       </span>
-                      {(() => {
-                        const stat = stats?.steps.find((s) => s.stepOrder === step.stepOrder)
-                        return stat ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-purple-50 text-purple-700">
-                            📊 {stat.reachedCount}人到達 ({Math.round(stat.reachRate * 100)}%)
-                          </span>
-                        ) : null
-                      })()}
-                    </div>
-                    {(() => {
-                      // テンプレ参照時は、表示も「現在のテンプレ内容」を見せる。
-                      // (templates state には list で取得済みの最新内容が入っている)
-                      const tpl = step.templateId ? templates.find((t) => t.id === step.templateId) : null
-                      const displayType = tpl ? tpl.messageType : step.messageType
-                      const displayContent = tpl ? tpl.messageContent : step.messageContent
-                      return (
-                        <div className="text-sm text-gray-700 bg-gray-50 rounded-md px-3 py-2">
-                          {displayType === 'text' ? (
-                            <p className="whitespace-pre-wrap break-words">{displayContent}</p>
-                          ) : displayType === 'flex' ? (
-                            <FlexPreview content={displayContent} />
-                          ) : displayType === 'image' ? (
-                            <ImagePreview content={displayContent} />
-                          ) : (
-                            <p className="whitespace-pre-wrap break-words">{displayContent}</p>
-                          )}
-                        </div>
-                      )
-                    })()}
-                    {step.templateId && (
-                      <p className="mt-2 text-xs text-amber-700">
-                        📋 テンプレ: {templates.find((t) => t.id === step.templateId)?.name ?? step.templateId}
-                      </p>
-                    )}
-                    {step.onReachTagId && (
-                      <p className="mt-1 text-xs text-green-700">
-                        🏷 到達タグ: {tags.find((t) => t.id === step.onReachTagId)?.name ?? step.onReachTagId}
-                      </p>
-                    )}
-                  </div>
+                  </button>
                   <div className="flex flex-col items-stretch gap-1 shrink-0">
                     <div className="flex gap-1">
                       <button
@@ -849,6 +931,15 @@ export default function ScenarioDetailClient({ scenarioId }: { scenarioId: strin
             ))}
           </div>
         )}
+      </div>
+
+      <PhonePreview
+        steps={sortedSteps}
+        selectedStepOrder={selectedStepOrder}
+        onSelectStep={setSelectedStepOrder}
+        templates={templates}
+        deliveryMode={deliveryMode}
+      />
       </div>
 
       <BulkPreviewModal

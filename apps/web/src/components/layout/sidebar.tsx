@@ -201,14 +201,25 @@ function NavIcon({ d }: { d: string }) {
 
 export default function Sidebar() {
   const pathname = usePathname()
+  const { selectedAccount } = useAccount()
   const [isOpen, setIsOpen] = useState(false)
+  const [isCollapsed, setIsCollapsed] = useState(false)
   const [staffName, setStaffName] = useState<string | null>(null)
   const [staffRole, setStaffRole] = useState<string | null>(null)
 
   useEffect(() => {
+    setIsCollapsed(localStorage.getItem('lh_sidebar_collapsed') === 'true')
     setStaffName(localStorage.getItem('lh_staff_name'))
     setStaffRole(localStorage.getItem('lh_staff_role'))
   }, [])
+
+  const toggleCollapsed = () => {
+    setIsCollapsed((current) => {
+      const next = !current
+      localStorage.setItem('lh_sidebar_collapsed', String(next))
+      return next
+    })
+  }
 
   // 未対応件数 polling — メニュー項目にバッジを出す。5 分間隔。
   // (裏の countUnanswered は messages_log 全走査を含む重い集計なので間隔は詰めない。)
@@ -252,28 +263,54 @@ export default function Sidebar() {
   const sidebarContent = (
     <>
       {/* ロゴ */}
-      <div className="px-6 py-5 border-b border-gray-200">
-        <div className="flex items-center gap-2">
+      <div className={`border-b border-gray-200 ${isCollapsed ? 'px-3' : 'px-6'} py-5`}>
+        <div className={`flex items-center ${isCollapsed ? 'lg:justify-center' : 'justify-between'} gap-2`}>
           <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm" style={{ backgroundColor: '#06C755' }}>
             H
           </div>
-          <div>
+          <div className={isCollapsed ? 'lg:hidden' : ''}>
             <p className="text-sm font-bold text-gray-900 leading-tight">L Harness</p>
             <p className="text-xs text-gray-400">管理画面</p>
           </div>
+          <button
+            onClick={toggleCollapsed}
+            className="hidden lg:flex min-w-[32px] min-h-[32px] items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition-colors"
+            aria-label={isCollapsed ? 'サイドメニューを展開' : 'サイドメニューを縮小'}
+            title={isCollapsed ? 'サイドメニューを展開' : 'サイドメニューを縮小'}
+          >
+            <svg className={`w-4 h-4 transition-transform ${isCollapsed ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
         </div>
       </div>
 
       {/* アカウント切替 */}
-      <AccountSwitcher />
+      <div className={isCollapsed ? 'lg:hidden' : ''}>
+        <AccountSwitcher />
+      </div>
+      {isCollapsed && (
+        <div className="hidden lg:flex justify-center py-3 border-b border-gray-200">
+          {selectedAccount ? (
+            <div title={selectedAccount.displayName || selectedAccount.name}>
+              <AccountAvatar account={selectedAccount} size={30} />
+            </div>
+          ) : (
+            <div className="w-[30px] h-[30px] rounded-full flex items-center justify-center text-white font-bold text-xs" style={{ backgroundColor: '#06C755' }}>
+              H
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ナビゲーション */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav className={`flex-1 py-4 space-y-1 overflow-y-auto ${isCollapsed ? 'lg:px-2' : 'px-3'}`}>
         {menuSections.map((section, si) => (
           <div key={si}>
             {section.label && (
-              <div className="pt-5 pb-2 px-3">
-                <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">{section.label}</p>
+              <div className={`pt-5 pb-2 ${isCollapsed ? 'lg:px-0 lg:flex lg:justify-center' : 'px-3'}`}>
+                <p className={`text-[11px] font-semibold text-gray-400 uppercase tracking-wider ${isCollapsed ? 'lg:hidden' : ''}`}>{section.label}</p>
+                {isCollapsed && <span className="hidden lg:block w-5 border-t border-gray-200" aria-hidden="true" />}
               </div>
             )}
             {section.items.filter((item) => {
@@ -287,17 +324,18 @@ export default function Sidebar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  title={isCollapsed ? item.label : undefined}
+                  className={`flex items-center gap-3 rounded-lg text-sm font-medium transition-colors ${
                     active
                       ? 'text-white'
                       : isDanger
                         ? 'text-red-500 hover:bg-red-50'
                         : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-                  }`}
+                  } ${isCollapsed ? 'lg:justify-center lg:px-2 lg:py-2.5' : 'px-3 py-2.5'}`}
                   style={active ? { backgroundColor: isDanger ? '#EF4444' : '#06C755' } : {}}
                 >
                   <NavIcon d={item.icon} />
-                  <span className="flex-1">{item.label}</span>
+                  <span className={`flex-1 ${isCollapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
                   {item.href === '/notifications' && unansweredCount > 0 && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
@@ -316,7 +354,7 @@ export default function Sidebar() {
 
       {/* フッター */}
       <div className="border-t border-gray-200">
-        {staffName && (
+        {staffName && !isCollapsed && (
           <div className="px-3 py-2 text-xs text-gray-500 border-t border-gray-100">
             <div className="font-medium text-gray-700">{staffName}</div>
             <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium mt-0.5 ${
@@ -328,8 +366,8 @@ export default function Sidebar() {
             </span>
           </div>
         )}
-        <div className="px-6 py-4 space-y-3">
-        <div className="space-y-0.5">
+        <div className={`py-4 space-y-3 ${isCollapsed ? 'lg:px-2' : 'px-6'}`}>
+        <div className={`space-y-0.5 ${isCollapsed ? 'lg:hidden' : ''}`}>
           <p className="text-xs text-gray-400">L Harness v{appVersion}</p>
           <p className="text-[10px] text-gray-400 font-mono break-all">
             build {appCommitSha}{appBuildDate ? ` · ${appBuildDate}` : ''}
@@ -354,12 +392,13 @@ export default function Sidebar() {
             localStorage.removeItem('lh_staff_role')
             window.location.href = '/login'
           }}
-          className="flex items-center gap-2 text-xs text-gray-400 hover:text-red-500 transition-colors"
+          className={`flex items-center gap-2 text-xs text-gray-400 hover:text-red-500 transition-colors ${isCollapsed ? 'lg:justify-center lg:w-full' : ''}`}
+          title={isCollapsed ? 'ログアウト' : undefined}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
           </svg>
-          ログアウト
+          <span className={isCollapsed ? 'lg:hidden' : ''}>ログアウト</span>
         </button>
         </div>
       </div>
@@ -404,7 +443,7 @@ export default function Sidebar() {
       </aside>
 
       {/* デスクトップ: 常時表示 */}
-      <aside className="hidden lg:flex w-64 bg-white border-r border-gray-200 flex-col h-screen sticky top-0">
+      <aside className={`hidden lg:flex ${isCollapsed ? 'w-20' : 'w-64'} bg-white border-r border-gray-200 flex-col h-screen sticky top-0 transition-[width] duration-200 ease-out`}>
         {sidebarContent}
       </aside>
     </>

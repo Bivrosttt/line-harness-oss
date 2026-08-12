@@ -40,19 +40,25 @@ export default function ScenarioList({ scenarios, onToggleActive, onDelete, load
     )
   }
 
+  const gridClass = scenarios.length === 1
+    ? 'grid grid-cols-1 gap-4'
+    : scenarios.length === 2
+      ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
+      : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4'
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div className={gridClass}>
       {scenarios.map((scenario) => (
-        <div key={scenario.id} className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 flex flex-col gap-3 hover:shadow-md transition-shadow">
+        <div key={scenario.id} className="min-w-0 bg-white rounded-lg shadow-sm border border-gray-200 p-5 flex flex-col gap-3 hover:shadow-md transition-shadow">
           {/* Header */}
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start justify-between gap-3">
             <Link
               href={`/scenarios/detail?id=${scenario.id}`}
-              className="text-sm font-semibold text-gray-900 hover:text-green-600 transition-colors leading-tight"
+              className="min-w-0 flex-1 text-sm font-semibold text-gray-900 hover:text-green-600 transition-colors leading-tight break-words"
             >
               {scenario.name}
             </Link>
-            <div className="flex items-center gap-1.5">
+            <div className="shrink-0 flex max-w-full flex-wrap items-center justify-end gap-1.5">
               {/* lineAccountId === null = global. Label it explicitly so an
                  account-scoped view can't trick the operator into mutating a
                  row that fires for every account. */}
@@ -83,7 +89,7 @@ export default function ScenarioList({ scenarios, onToggleActive, onDelete, load
           )}
 
           {/* Metadata */}
-          <div className="flex items-center gap-4 text-xs text-gray-500">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
             <span className="flex items-center gap-1">
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -104,7 +110,7 @@ export default function ScenarioList({ scenarios, onToggleActive, onDelete, load
           <div className="flex items-center gap-2 pt-1 border-t border-gray-100">
             <Link
               href={`/scenarios/detail?id=${scenario.id}`}
-              className="flex-1 text-center text-xs font-medium text-green-600 hover:text-green-700 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-green-50 transition-colors"
+              className="min-w-0 flex-1 text-center text-xs font-medium text-green-600 hover:text-green-700 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-green-50 transition-colors"
             >
               編集
             </Link>
@@ -123,7 +129,7 @@ export default function ScenarioList({ scenarios, onToggleActive, onDelete, load
                 onToggleActive(scenario.id, scenario.isActive)
               }}
               disabled={loading}
-              className="flex-1 text-xs font-medium text-gray-600 hover:text-gray-900 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-gray-100 transition-colors disabled:opacity-40"
+              className="min-w-0 flex-1 text-xs font-medium text-gray-600 hover:text-gray-900 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-gray-100 transition-colors disabled:opacity-40"
             >
               {scenario.isActive ? '無効にする' : '有効にする'}
             </button>
@@ -138,7 +144,7 @@ export default function ScenarioList({ scenarios, onToggleActive, onDelete, load
                 }
               }}
               disabled={loading}
-              className="flex-1 text-xs font-medium text-red-500 hover:text-red-700 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-red-50 transition-colors disabled:opacity-40"
+              className="min-w-0 flex-1 text-xs font-medium text-red-500 hover:text-red-700 py-1 min-h-[44px] flex items-center justify-center rounded-md hover:bg-red-50 transition-colors disabled:opacity-40"
             >
               削除
             </button>
